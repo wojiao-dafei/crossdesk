@@ -71,11 +71,25 @@ public class ControllerTest {
     @Test public void keyboardSupportsDesktopVirtualKeys() {
         assertEquals(0x41, KeyMap.windowsCode(KeyEvent.KEYCODE_A));
         assertEquals(0x2E, KeyMap.windowsCode(KeyEvent.KEYCODE_FORWARD_DEL));
-        assertEquals(0x11, KeyMap.windowsCode(KeyEvent.KEYCODE_CTRL_LEFT));
-        assertEquals(0x5B, KeyMap.windowsCode(KeyEvent.KEYCODE_META_LEFT));
+        assertEquals(KeyMap.VK_TAB, KeyMap.windowsCode(KeyEvent.KEYCODE_TAB));
+        assertEquals(KeyMap.VK_SHIFT, KeyMap.windowsCode(KeyEvent.KEYCODE_SHIFT_LEFT));
+        assertEquals(KeyMap.VK_SHIFT, KeyMap.windowsCode(KeyEvent.KEYCODE_SHIFT_RIGHT));
+        assertEquals(KeyMap.VK_CONTROL, KeyMap.windowsCode(KeyEvent.KEYCODE_CTRL_LEFT));
+        assertEquals(KeyMap.VK_CONTROL, KeyMap.windowsCode(KeyEvent.KEYCODE_CTRL_RIGHT));
+        assertEquals(KeyMap.VK_MENU, KeyMap.windowsCode(KeyEvent.KEYCODE_ALT_LEFT));
+        assertEquals(KeyMap.VK_MENU, KeyMap.windowsCode(KeyEvent.KEYCODE_ALT_RIGHT));
+        assertNotEquals(KeyMap.VK_CONTROL, KeyMap.windowsCode(KeyEvent.KEYCODE_ALT_LEFT));
+        assertEquals(KeyMap.VK_LWIN, KeyMap.windowsCode(KeyEvent.KEYCODE_META_LEFT));
+        assertEquals(KeyMap.VK_LWIN, KeyMap.windowsCode(KeyEvent.KEYCODE_META_RIGHT));
         assertEquals(0xDB | 0x100, KeyMap.ascii('{'));
         assertEquals(0x31 | 0x100, KeyMap.ascii('!'));
         assertEquals(0, KeyMap.ascii('中'));
+    }
+
+    @Test public void remoteSessionManagerGatesHardwareKeyInterception() {
+        RemoteSessionManager.updateState(null, false, false);
+        assertFalse(RemoteSessionManager.canInterceptHardwareKeys());
+        assertFalse(RemoteSessionManager.sendKey(KeyMap.VK_TAB, true));
     }
 
     @Test public void credentialsRemainEncryptedAndServerScoped() throws Exception {
