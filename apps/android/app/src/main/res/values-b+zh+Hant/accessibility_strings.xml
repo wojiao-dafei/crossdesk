@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_label">CrossDesk 實體鍵盤無障礙增強</string>
+    <string name="accessibility_service_description">僅在 CrossDesk 處於前景且正在進行遠端桌面連線時，全域攔截外接實體鍵盤的 Alt+Tab 與 Win/Meta 鍵並轉發至遠端電腦，避免觸發系統多工切換；切換背景或斷線後自動放行所有按鍵。</string>
+</resources>
