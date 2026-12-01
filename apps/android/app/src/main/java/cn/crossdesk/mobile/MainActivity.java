@@ -38,7 +38,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private AboutPages aboutPages;
     private AppUpdateChecker appUpdates;
     private View settingsUpdateDot, aboutUpdateDot, settingsUpdateButton, aboutUpdateRow;
-    private TextView aboutUpdateLabel;
+    private TextView aboutUpdateLabel, accessibilityStatusValue;
+    private LinearLayout accessibilityStatusRow;
     private boolean navigatingBack;
     private FrameLayout canvas, safeArea;
     private LinearLayout root;
@@ -83,7 +84,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private String signalingServer="", localIdentity="", signalError="";
     private int signalState=-1;
-    private boolean foreground;
+    private boolean foreground, resumed;
     private boolean pictureInPictureUi;
     private boolean enteredPictureInPicture;
     private BackgroundSession backgroundSession;
@@ -114,6 +115,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private RemoteDisplayResolutions displayResolutions=new RemoteDisplayResolutions();
     private Runnable displayResolutionTimeout;
     private final HashMap<Pair<Integer, Integer>, Integer> pressed = new HashMap<>();
+    private final Set<Integer> altQRemapDevices = new HashSet<>();
     private final InputManager.InputDeviceListener inputDevices = new InputManager.InputDeviceListener() {
         @Override public void onInputDeviceAdded(int id) {}
         @Override public void onInputDeviceChanged(int id) {}
@@ -124,8 +126,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 removed.add(entry.getValue());
                 return true;
             });
+            boolean hadAltQ = altQRemapDevices.remove(id);
             if (session != null) {
-                for (int code : removed) if (!pressed.containsValue(code)) session.key(code, false);
+                if (hadAltQ) {
+                    sendRemoteKey(KeyMap.VK_TAB, false);
+                    sendRemoteKey(KeyMap.VK_MENU, false);
+                }
+                for (int code : removed) if (!pressed.containsValue(code)) sendRemoteKey(code, false);
             }
             if (video != null) video.inputDeviceRemoved(id);
         }
@@ -173,6 +180,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(android.os.Build.VERSION.SDK_INT>=30&&android.os.Build.VERSION.SDK_INT<35)getWindow().setDecorFitsSystemWindows(!dark);
         signalBadge=null;identitySummary=null;announcementBadge=null;announcementView=null;announcementRefresh=null;
         settingsUpdateDot=null;aboutUpdateDot=null;settingsUpdateButton=null;aboutUpdateRow=null;aboutUpdateLabel=null;
+        accessibilityStatusValue=null;accessibilityStatusRow=null;
         previewSwitch=null;clearPreviewsButton=null;previewCleanupError=null;previewCards.clear();recentGrid=null;
         canvas=new FrameLayout(this);canvas.setBackgroundColor(dark?Color.BLACK:BACKGROUND);
         safeArea=new FrameLayout(this);canvas.addView(safeArea,new FrameLayout.LayoutParams(-1,-1));
@@ -580,6 +588,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void disconnect(){confirmDisconnect();}public void display(){selectDisplay();}public void clipboard(){MainActivity.this.clipboard();}
             public void sendFile(){chooseFile();}public void saveFile(){saveReceivedFile();}public void secureAttention(){MainActivity.this.secureAttention();}
             public void togglePrivacy(){if(ready&&session!=null)session.togglePrivacy();}
+            public void accessibilitySettings(){openAccessibilitySettings();}
             public void key(int code){tapKey(code);}
             public boolean textEdit(int count,String value){return sendTextEdit(count,value);}
             public void chord(int code,int[] modifiers){if(ready&&session!=null)session.chord(code,modifiers);}public void shortcut(int code){MainActivity.this.shortcut(code);}public void text(String value){sendText(value);}
@@ -615,6 +624,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(session!=null){releaseKeys();session.close();session=null;}
         if(!foreground)stopSignaling();
         pendingPassword="";remoteClipboard="";hostPlatform="";displays=new JSONArray();ready=false;video=null;controls=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        syncRemoteSessionState();
         if(closeWindow){finish();return;}
         home(reason);
         appUpdates.checkNow();
@@ -628,6 +638,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         LinearLayout direction=section(content,L10n.tr("屏幕方向"),MobileUi.SETTINGS_CARD_RADIUS);LinearLayout directionRow=row();directionRow.setPadding(dp(16),dp(10),dp(16),dp(10));directionRow.addView(text(L10n.tr("连接建立后锁定横屏"),16,false),new LinearLayout.LayoutParams(0,-2,1));
         Switch autoLandscape=new Switch(this);autoLandscape.setContentDescription(L10n.tr("连接建立后锁定横屏"));autoLandscape.setChecked(preferences.getBoolean("autoLandscape",false));autoLandscape.setOnCheckedChangeListener((button,checked)->preferences.edit().putBoolean("autoLandscape",checked).apply());directionRow.addView(autoLandscape);direction.addView(directionRow);
         footer(content,L10n.tr("默认关闭。开启后，手机连接时进入并保持横屏；关闭时跟随设备方向。平板和多窗口不受影响。"));
+        LinearLayout keyboard=section(content,L10n.tr("外接键盘"),MobileUi.SETTINGS_CARD_RADIUS);
+        accessibilityStatusRow=link(keyboard,L10n.tr("物理键盘无障碍增强"),"",this::openAccessibilitySettings);
+        accessibilityStatusValue=(TextView)accessibilityStatusRow.getChildAt(1);
+        renderAccessibilityStatus();
+        footer(content,L10n.tr("开启后可在远程桌面中全局拦截外接键盘的 Alt+Tab 与 Win 键；未开启时也可使用 Alt+Q 代替 Alt+Tab。"));
         LinearLayout server=section(content,"",MobileUi.SETTINGS_CARD_RADIUS);LinearLayout fields=column();fields.setVisibility(View.GONE);boolean custom=!host.equals("api.crossdesk.cn")||port!=9099;
         link(server,L10n.tr("服务器"),custom?L10n.tr("自定义"):L10n.tr("默认"),()->fields.setVisibility(fields.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));server.addView(fields);
         LinearLayout toggleRow=row();toggleRow.setPadding(dp(16),dp(8),dp(16),dp(8));toggleRow.addView(text(L10n.tr("使用自定义服务器"),16,false),new LinearLayout.LayoutParams(0,-2,1));Switch toggle=new Switch(this);toggle.setContentDescription(L10n.tr("使用自定义服务器"));toggle.setChecked(custom);toggleRow.addView(toggle);fields.addView(toggleRow);
@@ -920,6 +935,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         // The first success consumes pendingPassword; a duplicate must not save it again.
         if(session==null||ready)return;ready=true;if(progressDialog!=null){progressDialog.dismiss();progressDialog=null;}
         try{history.save(serverKey(),connectedRemote,connectedRemote,hostPlatform,rememberPassword,pendingPassword,session.verifiedKey);}catch(Exception error){toast(L10n.tr("密码保存失败，本次连接仍可使用"));}pendingPassword="";sessionScreen(preferences.getBoolean("autoLandscape",false));
+        syncRemoteSessionState();
         if(!canUsePictureInPicture())prepareBackgroundSession(true);
         if(videoSettings.supported&&videoSettings.requestId==0)updateVideoSettings(videoSettings.selection);
         if(foreground&&preferences.getBoolean("networkConsent",false))remoteVersionCheck.connected();
@@ -1016,6 +1032,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void dismissPrivacyUnlockDialog() {
         if (privacyUnlockDialog != null) { privacyUnlockDialog.dismiss(); privacyUnlockDialog = null; }
+        syncRemoteSessionState();
     }
     @Override public void privacyChanged() {
         if (controls != null && session != null) controls.privacyScreen(session.privacyScreen);
@@ -1035,6 +1052,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 }).setPositiveButton(L10n.tr("锁定"), null).create();
             privacyUnlockDialog.setCancelable(false);
             privacyUnlockDialog.show();
+            syncRemoteSessionState();
             privacyUnlockDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                 if (session != null) session.lockPrivacy();
             });
@@ -1048,41 +1066,104 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override public void videoSize(int width,int height){videoWidth=width;videoHeight=height;if(video!=null)video.videoSize(width,height);if(controls!=null)controls.videoSize(width,height);pictureInPicture.videoSize(width,height);updatePictureInPicture();}
     @Override public void clipboard(String value){remoteClipboard=value;}
     @Override public void statistics(RemoteNetworkStatistics.Snapshot value){if(controls!=null)controls.statistics(value);if(value.fps>0)capturePreviewIfNeeded();}
+    private void openAccessibilitySettings() {
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        } catch (android.content.ActivityNotFoundException error) {
+            toast(L10n.tr("无法打开系统无障碍设置，请手动前往系统设置开启"));
+        }
+    }
+
+    private void renderAccessibilityStatus() {
+        boolean enabled = CrossDeskKeyAccessibilityService.isServiceEnabled(this);
+        if (accessibilityStatusValue != null) {
+            String detail = L10n.tr(enabled ? "已开启" : "未开启");
+            accessibilityStatusValue.setText(detail);
+            accessibilityStatusValue.setTextColor(enabled ? GREEN : SECONDARY);
+            if (accessibilityStatusRow != null) {
+                accessibilityStatusRow.setContentDescription(L10n.tr("物理键盘无障碍增强") + "，" + detail);
+            }
+        }
+        if (controls != null) controls.refreshAccessibilityState();
+    }
+
+    private void syncRemoteSessionState() {
+        boolean active = ready && session != null && !session.isClosed();
+        boolean fg = foreground && resumed && hasWindowFocus()
+                && !pictureInPictureUi && !isInPictureInPictureMode()
+                && privacyUnlockDialog == null && !isFinishing() && !isDestroyed();
+        RemoteSessionManager.updateState(active ? session : null, active, fg);
+    }
+
+    private void sendRemoteKey(int vkCode, boolean down) {
+        if (session == null || vkCode == 0) return;
+        RemoteSessionManager.recordKeyState(vkCode, down);
+        session.key(vkCode, down);
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int keyCode = event.getKeyCode();
-        Pair<Integer, Integer> physical = Pair.create(event.getDeviceId(), keyCode);
+        int deviceId = event.getDeviceId();
+        Pair<Integer, Integer> physical = Pair.create(deviceId, keyCode);
         if (event.getAction() == KeyEvent.ACTION_UP) {
+            // Complete an active Alt+Q -> Alt+Tab remap even if Alt was released slightly before Q.
+            if (keyCode == KeyEvent.KEYCODE_Q && altQRemapDevices.remove(deviceId)) {
+                sendRemoteKey(KeyMap.VK_TAB, false);
+                sendRemoteKey(KeyMap.VK_MENU, false);
+                return true;
+            }
             Integer code = pressed.remove(physical);
             if (code == null) return super.dispatchKeyEvent(event);
-            if (session != null && !pressed.containsValue(code)) session.key(code, false);
+            if (session != null && !pressed.containsValue(code)) sendRemoteKey(code, false);
             return true;
         }
         if (event.getAction() != KeyEvent.ACTION_DOWN || !ready || session == null || pictureInPictureUi ||
             privacyUnlockDialog != null || !hasWindowFocus() || keyCode == KeyEvent.KEYCODE_BACK) {
             return super.dispatchKeyEvent(event);
         }
-        int code = KeyMap.windowsCode(keyCode);
         View focus = getCurrentFocus();
         boolean remoteEditor = focus instanceof RemoteKeyboardInput;
+        boolean localEditor = focus instanceof EditText && !remoteEditor;
+
+        // Conflict-free fallback shortcut: remap Alt+Q to Windows Alt+Tab (VK_MENU + VK_TAB).
+        if (!localEditor && keyCode == KeyEvent.KEYCODE_Q
+                && event.isAltPressed() && !event.isCtrlPressed() && !event.isMetaPressed()) {
+            boolean initial = altQRemapDevices.add(deviceId) && event.getRepeatCount() == 0;
+            if (initial) {
+                sendRemoteKey(KeyMap.VK_MENU, true);
+                sendRemoteKey(KeyMap.VK_TAB, true);
+            } else {
+                sendRemoteKey(KeyMap.VK_TAB, true);
+            }
+            if (remoteEditor && controls != null) controls.resetKeyboardContext();
+            return true;
+        }
+
+        int code = KeyMap.windowsCode(keyCode);
         boolean desktopKey = event.isCtrlPressed() || event.isAltPressed() || event.isMetaPressed() ||
-            pressed.containsKey(physical) || code == 17 || code == 18 || code == 91 || code == 27 ||
-            code == 9 || (code >= 33 && code <= 40) || code == 45 || code == 46 || (code >= 112 && code <= 123);
+            pressed.containsKey(physical) || code == KeyMap.VK_CONTROL || code == KeyMap.VK_MENU ||
+            code == KeyMap.VK_LWIN || code == 27 || code == KeyMap.VK_TAB ||
+            (code >= 33 && code <= 40) || code == 45 || code == 46 || (code >= 112 && code <= 123);
         if (code == 0 || (focus instanceof EditText && (!remoteEditor ||
             (((RemoteKeyboardInput) focus).isAcceptingInput() && !desktopKey)))) {
             return super.dispatchKeyEvent(event);
         }
         boolean alreadyHeld = pressed.containsValue(code);
         boolean repeat = pressed.put(physical, code) != null;
-        if (!alreadyHeld || repeat) session.key(code, true);
-        if (remoteEditor) controls.resetKeyboardContext();
+        if (!alreadyHeld || repeat) sendRemoteKey(code, true);
+        if (remoteEditor && controls != null) controls.resetKeyboardContext();
         return true;
     }
 
     private void releaseKeys() {
-        if (session != null) {
-            for (int code : new HashSet<>(pressed.values())) session.key(code, false);
+        Set<Integer> pending = new HashSet<>(pressed.values());
+        if (!altQRemapDevices.isEmpty()) {
+            pending.add(KeyMap.VK_TAB);
+            pending.add(KeyMap.VK_MENU);
+            altQRemapDevices.clear();
         }
         pressed.clear();
+        RemoteSessionManager.releaseAllKeysAndModifiers(session, pending);
     }
     private void navigateBack(){if(backAction==null)return;navigatingBack=true;try{backAction.run();}finally{navigatingBack=false;}}
     private void back(){if(controls!=null&&controls.closeKeyboard())return;pageHost.finish();if(session!=null){if(ready)confirmDisconnect();else end("");}else if(backAction!=null)navigateBack();else finish();}
@@ -1094,6 +1175,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             releaseKeys();
             if (video != null) video.releaseMouse();
         }
+        syncRemoteSessionState();
     }
     @Override public void onMultiWindowModeChanged(boolean multiWindow, Configuration config) {
         super.onMultiWindowModeChanged(multiWindow, config);
@@ -1169,6 +1251,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(retained.width>0&&retained.height>0)videoSize(retained.width,retained.height);
         if(controls!=null){controls.setHostPlatform(hostPlatform);controls.setMuted(muted);controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);controls.fileStatus(retained.fileStatus,receivedFile!=null);}
         retained.setBackground(false);signaling(signalState,localIdentity);
+        syncRemoteSessionState();
         return true;
     }
     private android.app.PictureInPictureParams pictureInPictureParams(){
@@ -1198,6 +1281,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(controls!=null)controls.setPictureInPicture(value);
         if(video!=null)video.setPictureInPicture(value);
         if(safeArea!=null)safeArea.requestApplyInsets();
+        syncRemoteSessionState();
     }
     @Override protected void onUserLeaveHint(){
         super.onUserLeaveHint();
@@ -1214,11 +1298,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         super.onPictureInPictureUiStateChanged(state);
         if(android.os.Build.VERSION.SDK_INT>=35&&state.isTransitioningToPip())setPictureInPictureUi(true);
     }
-    @Override protected void onResume(){super.onResume();verifySignaling();privacyChanged();if(!isInPictureInPictureMode())enteredPictureInPicture=false;setPictureInPictureUi(isInPictureInPictureMode());updatePictureInPicture();if(ready&&!canUsePictureInPicture())prepareBackgroundSession(true);if(backgroundSession!=null)requestBackgroundNotifications();}
+    @Override protected void onResume(){super.onResume();resumed=true;verifySignaling();privacyChanged();if(!isInPictureInPictureMode())enteredPictureInPicture=false;setPictureInPictureUi(isInPictureInPictureMode());updatePictureInPicture();if(ready&&!canUsePictureInPicture())prepareBackgroundSession(true);if(backgroundSession!=null)requestBackgroundNotifications();renderAccessibilityStatus();syncRemoteSessionState();}
     // onStart marks a new visit; focus/resume callbacks must not reopen a refused notice.
-    @Override protected void onPause(){releaseKeys();if(controls!=null)controls.cancelMouseInput();if(video!=null)video.releaseMouse();super.onPause();}
-    @Override protected void onStart(){super.onStart();foreground=true;restoreBackgroundSession();appUpdates.setEnabled(preferences.getBoolean("networkConsent",false));if(!preferences.getBoolean("networkConsent",false))consent(this::renderSignaling);ensureSignaling();showConnectionMessage();}
-    @Override protected void onStop(){dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.setEnabled(false);if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
+    @Override protected void onPause(){resumed=false;syncRemoteSessionState();releaseKeys();if(controls!=null)controls.cancelMouseInput();if(video!=null)video.releaseMouse();super.onPause();}
+    @Override protected void onStart(){super.onStart();foreground=true;restoreBackgroundSession();syncRemoteSessionState();appUpdates.setEnabled(preferences.getBoolean("networkConsent",false));if(!preferences.getBoolean("networkConsent",false))consent(this::renderSignaling);ensureSignaling();showConnectionMessage();}
+    @Override protected void onStop(){dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;resumed=false;releaseKeys();syncRemoteSessionState();appUpdates.setEnabled(false);if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
         if(connectionDialog!=null)connectionDialog.dismiss();
         // Closing native PiP is an explicit end, not a request for invisible
         // fallback. An unavailable/failed PiP can hand its live session off.
@@ -1233,6 +1317,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }else if(documentSession==null||documentSession!=session||isFinishing()){if(session!=null)end(isFinishing()?"":L10n.tr("远程窗口已关闭，或后台保活未能启动，会话已结束"));stopSignaling();}
         super.onStop();}
     @Override protected void onDestroy(){
+        foreground=false;resumed=false;RemoteSessionManager.updateState(null,false,false);
         getSystemService(InputManager.class).unregisterInputDeviceListener(inputDevices);
         getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(signalingNetwork);dismissPrivacyUnlockDialog();mainHandler.removeCallbacks(documentTimeout);documentSession=null;documentToSave=null;appUpdates.setEnabled(false);pageHost.finish();resetRemoteVersionCheck();cancelVideoSettingsTimeout();cancelDisplayResolutionTimeout();previews.removeListener(previewChanged);if(privacyDialog!=null)privacyDialog.dismiss();if(previewDialog!=null)previewDialog.dismiss();announcementInbox.close();if(disconnectDialog!=null)disconnectDialog.dismiss();if(passwordDialog!=null)passwordDialog.dismiss();if(progressDialog!=null)progressDialog.dismiss();
         if(connectionDialog!=null)connectionDialog.dismiss();

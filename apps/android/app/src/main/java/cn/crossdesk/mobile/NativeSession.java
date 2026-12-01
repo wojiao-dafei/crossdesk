@@ -430,7 +430,13 @@ final class NativeSession implements AutoCloseable {
             main.removeCallbacks(timeout);
             if (audio != null) { audio.close(); audio = null; }
             password = "";
-            if (handle != 0) { nDestroy(handle); handle = 0; }
+            if (handle != 0) {
+                if (connected) {
+                    for (int modifierVk : KeyMap.MODIFIER_VKS) nKey(handle, modifierVk, false);
+                }
+                nDestroy(handle);
+                handle = 0;
+            }
             documents.close();
             surface = null;
         });

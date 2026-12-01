@@ -3,6 +3,18 @@ package cn.crossdesk.mobile;
 import android.view.KeyEvent;
 
 final class KeyMap {
+    static final int VK_TAB = 0x09;
+    static final int VK_SHIFT = 0x10;
+    static final int VK_CONTROL = 0x11;
+    static final int VK_MENU = 0x12;
+    static final int VK_LWIN = 0x5B;
+    static final int VK_RWIN = 0x5C;
+    static final int[] MODIFIER_VKS = {VK_MENU, VK_CONTROL, VK_SHIFT, VK_LWIN};
+
+    static boolean isModifierVk(int vk) {
+        return vk == VK_MENU || vk == VK_CONTROL || vk == VK_SHIFT || vk == VK_LWIN || vk == VK_RWIN;
+    }
+
     static int windowsCode(int code) {
         if (code >= KeyEvent.KEYCODE_A && code <= KeyEvent.KEYCODE_Z) return 0x41 + code - KeyEvent.KEYCODE_A;
         if (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) return 0x30 + code - KeyEvent.KEYCODE_0;
@@ -12,13 +24,13 @@ final class KeyMap {
             case KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> 0x0D;
             case KeyEvent.KEYCODE_DEL -> 0x08;
             case KeyEvent.KEYCODE_FORWARD_DEL -> 0x2E;
-            case KeyEvent.KEYCODE_TAB -> 0x09;
+            case KeyEvent.KEYCODE_TAB -> VK_TAB;
             case KeyEvent.KEYCODE_ESCAPE -> 0x1B;
             case KeyEvent.KEYCODE_SPACE -> 0x20;
-            case KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> 0x10;
-            case KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> 0x11;
-            case KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT -> 0x12;
-            case KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT -> 0x5B;
+            case KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> VK_SHIFT;
+            case KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> VK_CONTROL;
+            case KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT -> VK_MENU;
+            case KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT -> VK_LWIN;
             case KeyEvent.KEYCODE_DPAD_LEFT -> 0x25;
             case KeyEvent.KEYCODE_DPAD_UP -> 0x26;
             case KeyEvent.KEYCODE_DPAD_RIGHT -> 0x27;
