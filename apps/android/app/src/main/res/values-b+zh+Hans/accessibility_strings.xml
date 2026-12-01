@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_label">CrossDesk 物理键盘无障碍增强</string>
+    <string name="accessibility_service_description">仅在 CrossDesk 处于前台且正在进行远程桌面会话时，全局拦截外接物理键盘的 Alt+Tab 和 Win/Meta 键并转发至远端电脑，避免触发系统多任务切换；切出后台或断开连接后自动放行所有按键。</string>
+</resources>
